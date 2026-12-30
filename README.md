@@ -2,7 +2,8 @@
 
 CUE is a mobile-first South African event-ticketing, escrow-ledger, and
 offline-first gate-access platform. This branch contains the Phase 1 foundation,
-atomic reservations, and the Yoco Hosted Checkout payment step.
+atomic reservations, Yoco Hosted Checkout, and the public buyer event/checkout
+experience. Database and live-provider validation remain explicit release gates.
 
 ## Step 1 foundation
 
@@ -59,10 +60,11 @@ while Yoco allows an in-progress payment to finish. The default grace period is
   validation, Bearer authentication, integer-cent ZAR amounts, idempotency keys,
   checkout retrieval/expiry, and full-refund requests. Upstream response bodies
   and credentials are never included in errors or logs.
-- `POST /api/payments/initialize` — authorizes the original reservation key,
-  rate-limits attempts, creates or resumes the hosted checkout, and returns only
-  the Yoco redirect URL and safe order status fields. The browser never receives
-  the Yoco secret key.
+- `POST /api/payments/initialize` — requires the signed per-order guest cookie,
+  authorizes the original reservation key server-side, rate-limits attempts,
+  creates or resumes the hosted checkout, and returns only a validated Yoco
+  redirect URL and safe order status fields. The browser never receives the
+  reservation key in the initialization request or the Yoco secret key.
 - `POST /api/webhooks/yoco` — verifies Standard Webhooks HMAC-SHA256 signatures
   over the raw body, enforces a three-minute timestamp window, deduplicates
   provider event IDs, and returns 2xx for handled/duplicate/ignored events.
@@ -89,18 +91,48 @@ URL is never treated as payment proof.
 A late `payment.succeeded` remains authoritative. If inventory is still held,
 CUE fulfills it; if the hold was already released, CUE marks the order for
 refund instead of silently issuing tickets. Live refunds use a stable idempotency
-key. Yoco does not support test-mode refunds, so those cases remain in a safe
-manual-review state. Refund requests include a CUE correlation key. A successful
-refund finalizes tickets and sets the escrow entry to `refund_clawback` only when
-Yoco echoes that exact key with the matching order and checkout references.
-Partial refunds and events without that correlation are marked `refund_review`;
-they are audited without revoking the whole order or guessing at a full refund.
+key and an explicit full-order amount. Yoco does not support test-mode refunds,
+so those cases remain in a safe manual-review state. Refund requests include a
+CUE correlation key and the documented refund metadata fields, including the
+checkout ID. A successful refund finalizes tickets and sets the escrow entry to
+`refund_clawback` only when Yoco echoes that exact key with the matching order
+and checkout references. Partial, unknown, or uncorrelated refund events are
+marked `refund_review` in the payment audit row; they leave the order row,
+tickets, escrow, and refund timing fields untouched pending manual review.
+Provider-authentic webhook fixtures and live refund validation are still required.
+
+## Step 4 buyer event and checkout
+
+- `/` lists upcoming public events and `/events/[slug]` shows the event, venue,
+  ticket tiers, availability, and card-estimate choice. Draft events are not
+  public. `POST /api/quotes` calculates a non-binding preview with the same
+  server-side inventory and integer-cent fee rules; it never accepts client
+  prices or totals.
+- The mobile-first checkout has three explicit steps: choose tickets, review
+  the quote and buyer details, then pay the final reserved total through Yoco's
+  hosted checkout. Reservation retries reuse one idempotency key. If the final
+  reserved total differs from the preview, the payment step requires the buyer
+  to review that exact amount before continuing.
+- A successful reservation sets a signed, per-order, HTTP-only `SameSite=Lax`
+  guest cookie. Checkout initialization accepts only `orderId` and requires that
+  cookie; it no longer trusts a browser-supplied reservation key. Confirmation
+  and cancelled/failed return pages use the same authorization boundary.
+- `GET /api/orders/[orderId]/confirmation` returns buyer-safe order/event fields
+  only after cookie verification. Paid valid tickets are rendered as QR images
+  by the server; raw QR tokens, buyer contact details, and QR tokens in share
+  text or URLs are not returned. Sharing copies only the public event URL.
+  Pending confirmations poll without treating a Yoco success redirect as proof
+  of payment. QR issuance/scanner HTTP routes and offline gate access remain
+  later work.
 
 ## Configuration and migrations
 
 Copy `.env.example` to `.env.local` and configure `DATABASE_URL`, `APP_URL`,
-`YOCO_SECRET_KEY`, `YOCO_WEBHOOK_SECRET`, `QR_SIGNING_SECRET`, and `CRON_SECRET`.
-The Yoco key prefix determines test versus live mode. Live payments require an
+`AUTH_SECRET`, `YOCO_SECRET_KEY`, `YOCO_WEBHOOK_SECRET`, `QR_SIGNING_SECRET`, and
+`CRON_SECRET`. `AUTH_SECRET` signs the guest checkout cookies and must be a long
+random value. Guest authorization lasts 24 hours and is browser-specific; a
+confirmation opened in another browser must be reserved again. The Yoco key
+prefix determines test versus live mode. Live payments require an
 HTTPS `APP_URL` and domain verification in Yoco. The QR private seed is
 server-only; the scanner manifest in the later gate-access step will publish only
 its derived public key for offline Web Crypto verification.
@@ -125,6 +157,7 @@ npm audit --omit=dev
 git diff --check
 ```
 
-Later sequential scope: public event page and transparent three-tap checkout,
-confirmation/share page, offline scanner PWA/IndexedDB/batch sync, organizer
-dashboard, compliance onboarding, and POPIA-compliant CSV export.
+Later sequential scope: QR issuance/scanner HTTP routes, offline scanner PWA/
+IndexedDB/batch sync, organizer dashboard, compliance onboarding, and
+POPIA-compliant CSV export. Mocked database/integration tests, migration review,
+and live PostgreSQL/Yoco validation remain release gates for this step.

@@ -147,6 +147,7 @@ export async function requestAutomaticRefund(
           metadata: {
             orderId: order.id,
             orderNumber: order.orderNumber,
+            checkoutId: order.paymentReference,
             cueRefundKey: refundCorrelationKey(order.id),
             reason: 'inventory_unavailable',
           },
@@ -291,9 +292,10 @@ async function processRefundInTransaction(
     await markWebhookEventProcessed(tx, event);
     return { kind: 'ignored' };
   }
-  const isRefundEvent =
-    event.eventType === 'refund.succeeded' ||
-    event.eventType === 'refund.failed';
+  // Full and partial refund notifications can use different event types.
+  // Only the two explicitly correlated transitions below are allowed to mutate
+  // fulfillment; every other refund event stays in the review branch.
+  const isRefundEvent = event.eventType.startsWith('refund.');
   const correlatedFullRefund =
     isRefundEvent &&
     order.autoRefundInitiatedAt !== null &&
@@ -365,15 +367,9 @@ async function processRefundInTransaction(
           eq(paymentTransactions.checkoutId, checkoutId),
         ),
       );
-    await tx
-      .update(orders)
-      .set({
-        autoRefundRequestedAt: order.autoRefundInitiatedAt
-          ? order.autoRefundRequestedAt
-          : null,
-        autoRefundReason: 'refund_event_requires_review',
-      })
-      .where(eq(orders.id, order.id));
+    // Keep the order row completely untouched. The payment audit row is the
+    // manual-review marker; order status, tickets, escrow, and refund timing
+    // fields must not change until a verified full-refund transition is proven.
     await markWebhookEventProcessed(tx, event);
     return { kind: 'refund_review' };
   }

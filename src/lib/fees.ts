@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export { formatZar } from '@/lib/money';
+
 /**
  * Server-authoritative ZAR fee calculations for CUE.
  *
@@ -369,26 +371,4 @@ export function calculateOrderQuote(
     paymentMethod: parsedInput.paymentMethod,
     gatewayFee,
   };
-}
-
-/**
- * Format integer cents without converting the monetary value to a float.
- * The output uses South African Rand notation, for example R 1 234,56.
- */
-export function formatZar(cents: number): string {
-  if (!Number.isSafeInteger(cents)) {
-    throw new TypeError('ZAR amounts must be safe integer cents');
-  }
-
-  const negative = cents < 0;
-  const absoluteCents = Math.abs(cents);
-  const rand = Math.floor(absoluteCents / 100);
-  const remainder = absoluteCents % 100;
-  const groupedRand = new Intl.NumberFormat('en-ZA', {
-    useGrouping: true,
-  }).format(rand);
-
-  return `${negative ? '-' : ''}R ${groupedRand},${remainder
-    .toString()
-    .padStart(2, '0')}`;
 }

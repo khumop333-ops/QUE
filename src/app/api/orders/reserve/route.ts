@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 
 import { getDb } from '@/db/index';
 import { getRateLimitConfig } from '@/lib/env';
+import { createGuestCheckoutCookie } from '@/lib/guest-checkout';
 import { OrderDomainError } from '@/lib/order-errors';
 import {
   reserveOrder,
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
     const result = await reserveOrder(parsed.data);
     const { order } = result;
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         idempotent: !result.created,
         order: {
@@ -103,8 +104,25 @@ export async function POST(request: Request) {
         },
         items: result.items,
       },
-      { status: result.created ? 201 : 200 },
+      {
+        status: result.created ? 201 : 200,
+        headers: { 'Cache-Control': 'private, no-store' },
+      },
     );
+    const guestCookie = createGuestCheckoutCookie(
+      order.id,
+      parsed.data.idempotencyKey,
+    );
+    response.cookies.set({
+      name: guestCookie.name,
+      value: guestCookie.value,
+      maxAge: guestCookie.maxAge,
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+    });
+    return response;
   } catch (error) {
     if (error instanceof OrderDomainError) return domainError(error);
 

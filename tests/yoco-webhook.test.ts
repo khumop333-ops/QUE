@@ -78,6 +78,17 @@ test('webhook envelopes expose only documented checkout references', () => {
   assert.deepEqual(getWebhookCheckoutReference(expired), {
     orderId: '11111111-1111-4111-8111-111111111111',
   });
+  const nested = parseYocoWebhookEnvelope(
+    JSON.stringify({
+      id: 'evt_nested',
+      type: 'refund.succeeded',
+      createdDate: '2023-11-14T22:13:20.000Z',
+      payload: { payload: { metadata: { checkoutId: 'checkout_nested' } } },
+    }),
+  );
+  assert.deepEqual(getWebhookCheckoutReference(nested), {
+    checkoutId: 'checkout_nested',
+  });
 });
 
 test('the webhook route rejects an invalid signature before opening a database', async () => {

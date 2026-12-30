@@ -132,8 +132,16 @@ export interface WebhookCheckoutReference {
 }
 
 /** Identifies checkouts created by this CUE integration without trusting payment fields. */
+function eventPayload(event: YocoWebhookEnvelope): Record<string, unknown> {
+  const container = event.payload as Record<string, unknown>;
+  const nested = container.payload;
+  return nested && typeof nested === 'object' && !Array.isArray(nested)
+    ? (nested as Record<string, unknown>)
+    : container;
+}
+
 export function hasCueCheckoutMetadata(event: YocoWebhookEnvelope): boolean {
-  const payload = event.payload as Record<string, unknown>;
+  const payload = eventPayload(event);
   const metadata = payload.metadata;
   return Boolean(
     metadata &&
@@ -147,18 +155,19 @@ export function hasCueCheckoutMetadata(event: YocoWebhookEnvelope): boolean {
 export function getWebhookCheckoutReference(
   event: YocoWebhookEnvelope,
 ): WebhookCheckoutReference {
-  const payload = event.payload as Record<string, unknown>;
+  const containerPayload = event.payload as Record<string, unknown>;
   if (event.type === 'checkout.expired') {
     const reference: WebhookCheckoutReference = {};
-    if (typeof payload.id === 'string' && payload.id.length > 0) {
-      reference.checkoutId = payload.id;
+    if (typeof containerPayload.id === 'string' && containerPayload.id.length > 0) {
+      reference.checkoutId = containerPayload.id;
     }
-    if (typeof payload.clientReferenceId === 'string') {
-      reference.orderId = payload.clientReferenceId;
+    if (typeof containerPayload.clientReferenceId === 'string') {
+      reference.orderId = containerPayload.clientReferenceId;
     }
     return reference;
   }
 
+  const payload = eventPayload(event);
   const metadata = payload.metadata;
   if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
     const values = metadata as Record<string, unknown>;

@@ -83,9 +83,9 @@ export async function POST(request: Request) {
     }
 
     const reference = getWebhookCheckoutReference(envelope);
-    const isRefund =
-      envelope.type === 'refund.succeeded' ||
-      envelope.type === 'refund.failed';
+    // Process every refund event so unknown/partial variants cannot bypass the
+    // review-only branch. Exact full/failed transitions remain correlated.
+    const isRefund = envelope.type.startsWith('refund.');
     const isPayment = envelope.type === 'payment.succeeded';
     const isExpired = envelope.type === 'checkout.expired';
 

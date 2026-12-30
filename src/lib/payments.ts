@@ -38,6 +38,7 @@ import {
 } from '@/lib/order-errors';
 import { createQrToken, hashQrToken } from '@/lib/qr';
 import { requestAutomaticRefund } from '@/lib/refunds';
+import { parseYocoRedirectUrl } from '@/lib/yoco-redirect';
 import {
   assertCheckoutMatchesOrder,
   assertCheckoutPaid,
@@ -129,13 +130,9 @@ function referenceForOrder(
 }
 
 function assertRedirectUrl(checkout: YocoCheckout): string {
-  if (!checkout.redirectUrl) {
-    throw new PaymentIntegrityError();
-  }
+  if (!checkout.redirectUrl) throw new PaymentIntegrityError();
   try {
-    const url = new URL(checkout.redirectUrl);
-    if (url.protocol !== 'https:') throw new Error('insecure redirect');
-    return url.toString();
+    return parseYocoRedirectUrl(checkout.redirectUrl);
   } catch {
     throw new PaymentIntegrityError();
   }

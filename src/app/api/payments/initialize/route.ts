@@ -3,6 +3,7 @@ import { z, ZodError } from 'zod';
 
 import { getDb } from '@/db/index';
 import { getRateLimitConfig } from '@/lib/env';
+import { getGuestCheckoutAuthorization } from '@/lib/guest-checkout';
 import { OrderDomainError } from '@/lib/order-errors';
 import { initializeCheckout, type CheckoutResult } from '@/lib/payments';
 import {
@@ -10,14 +11,16 @@ import {
   getRateLimitKey,
 } from '@/lib/rate-limit';
 import { YocoApiError } from '@/lib/yoco';
+import { parseYocoRedirectUrl } from '@/lib/yoco-redirect';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const initializeSchema = z.object({
-  orderId: z.string().uuid().transform((value) => value.toLowerCase()),
-  idempotencyKey: z.string().trim().min(1).max(200),
-});
+const initializeSchema = z
+  .object({
+    orderId: z.string().uuid().transform((value) => value.toLowerCase()),
+  })
+  .strict();
 
 function validationError(error: ZodError) {
   return NextResponse.json(
@@ -82,6 +85,22 @@ export async function POST(request: Request) {
     const parsed = initializeSchema.safeParse(body);
     if (!parsed.success) return validationError(parsed.error);
 
+    const reservationKey = getGuestCheckoutAuthorization(
+      request,
+      parsed.data.orderId,
+    );
+    if (!reservationKey) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'CHECKOUT_AUTHORIZATION_REQUIRED',
+            message: 'Reserve again to authorize this checkout',
+          },
+        },
+        { status: 403 },
+      );
+    }
+
     const rateLimit = await consumeReservationRateLimit(
       getDb(),
       getRateLimitKey(request, 'payments/initialize'),
@@ -104,7 +123,7 @@ export async function POST(request: Request) {
 
     const result = await initializeCheckout(
       parsed.data.orderId,
-      parsed.data.idempotencyKey,
+      reservationKey,
     );
     if (result.status === 'expired') {
       return NextResponse.json(
@@ -134,7 +153,7 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json({
         status: 'redirect',
-        redirectUrl: result.redirectUrl,
+        redirectUrl: parseYocoRedirectUrl(result.redirectUrl),
         order: orderResponse(result),
         checkout: result.checkout
           ? {

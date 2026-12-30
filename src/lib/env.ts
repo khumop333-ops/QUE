@@ -20,6 +20,7 @@ const databaseUrlSchema = z.string().min(1).refine((value) => {
 });
 
 const cronSecretSchema = z.string().min(32).max(512);
+const authSecretSchema = z.string().min(32).max(512);
 const yocoSecretSchema = z
   .string()
   .trim()
@@ -128,6 +129,14 @@ export function getCronSecret(): string {
   const result = cronSecretSchema.safeParse(process.env.CRON_SECRET);
   if (!result.success) {
     throw new Error('CRON_SECRET is missing or invalid');
+  }
+  return result.data;
+}
+
+export function getAuthSecret(): string {
+  const result = authSecretSchema.safeParse(process.env.AUTH_SECRET);
+  if (!result.success) {
+    throw new Error('AUTH_SECRET is missing or invalid');
   }
   return result.data;
 }

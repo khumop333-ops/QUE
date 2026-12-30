@@ -1,7 +1,8 @@
 # CUE project structure
 
-This is the target Phase 1 tree. Steps 1–3 are implemented locally; the UI,
-scanner, and operations files below remain sequential delivery boundaries.
+This is the current Phase 1 tree. Steps 1–4 are implemented locally; scanner,
+operations, live database/provider validation, and migration review remain
+sequential delivery boundaries.
 
 ```text
 .
@@ -17,54 +18,56 @@ scanner, and operations files below remain sequential delivery boundaries.
 ├── drizzle/                         # generated, unapplied PostgreSQL migrations
 ├── docs/
 │   └── project-structure.md
-├── public/
-│   ├── manifest.webmanifest         # later offline scanner PWA manifest
-│   ├── sw.js                        # later scanner service worker
-│   └── icons/                       # later scanner install icons
+├── public/                          # later scanner PWA assets
 ├── src/
 │   ├── app/
 │   │   ├── layout.tsx
-│   │   ├── page.tsx
+│   │   ├── page.tsx                 # upcoming public events
 │   │   ├── globals.css
+│   │   ├── not-found.tsx
 │   │   ├── events/
-│   │   │   └── [slug]/page.tsx       # later public event and checkout UI
+│   │   │   ├── page.tsx             # home events anchor
+│   │   │   └── [slug]/page.tsx      # public event and checkout
 │   │   ├── orders/
-│   │   │   └── [id]/confirmation/page.tsx
-│   │   ├── scanner/
-│   │   │   └── [eventId]/page.tsx    # later offline-first gate PWA
-│   │   ├── dashboard/
-│   │   │   ├── page.tsx
-│   │   │   └── events/
-│   │   │       ├── new/page.tsx
-│   │   │       └── [id]/page.tsx
+│   │   │   └── [orderId]/confirmation/page.tsx
+│   │   ├── checkout/
+│   │   │   └── [orderId]/
+│   │   │       ├── cancelled/page.tsx
+│   │   │       └── failed/page.tsx
+│   │   ├── scanner/                 # later offline-first gate PWA
+│   │   ├── dashboard/               # later organizer operations
 │   │   └── api/
-│   │       ├── auth/                 # later session/RBAC boundaries
 │   │       ├── orders/
-│   │       │   └── reserve/route.ts
-│   │       ├── payments/
-│   │       │   └── initialize/route.ts
-│   │       ├── webhooks/
-│   │       │   └── yoco/route.ts
+│   │       │   ├── reserve/route.ts
+│   │       │   └── [orderId]/confirmation/route.ts
+│   │       ├── payments/initialize/route.ts
+│   │       ├── quotes/route.ts
+│   │       ├── webhooks/yoco/route.ts
 │   │       ├── cron/
 │   │       │   ├── release-expired-orders/route.ts
 │   │       │   └── reconcile-payments/route.ts
-│   │       └── scanner/              # later manifest and batch sync
+│   │       └── scanner/             # later manifest and batch sync
 │   ├── components/
-│   │   ├── checkout/
-│   │   ├── dashboard/
-│   │   ├── events/
-│   │   ├── scanner/
-│   │   └── ui/
+│   │   ├── brand.tsx
+│   │   ├── event-checkout.tsx       # three-step buyer flow
+│   │   ├── confirmation-view.tsx    # private confirmation and public sharing
+│   │   └── order-summary.tsx
 │   ├── db/
 │   │   ├── index.ts                 # pooled transaction-capable connection
 │   │   └── schema.ts                # inventory, payments, escrow, and audit tables
 │   ├── lib/
-│   │   ├── auth.ts                  # later session implementation
 │   │   ├── cron-auth.ts             # constant-time cron Bearer verification
 │   │   ├── env.ts                   # strict server environment/fee parsing
 │   │   ├── expiry.ts                # expired-hold cleanup with payment grace
-│   │   ├── fees.ts                  # integer-cent Yoco quotes and ZAR formatting
-│   │   ├── offline-db.ts            # later IndexedDB wrapper
+│   │   ├── fees.ts                  # integer-cent Yoco quotes
+│   │   ├── money.ts                 # shared integer-cent ZAR formatter
+│   │   ├── event-format.ts          # Africa/Johannesburg display formatting
+│   │   ├── event-types.ts           # public/quote/confirmation contracts
+│   │   ├── public-events.ts         # public reads and non-binding quotes
+│   │   ├── guest-checkout.ts        # signed per-order HTTP cookie helpers
+│   │   ├── confirmations.ts         # authorized buyer-safe confirmations/QR images
+│   │   ├── quote-contract.ts        # preview/reserved-total comparison
+│   │   ├── yoco-redirect.ts         # HTTPS Yoco-host redirect validation
 │   │   ├── order-errors.ts          # safe API/domain errors
 │   │   ├── orders.ts                # atomic reservation service
 │   │   ├── payments.ts              # checkout initialization/reconciliation/fulfillment
@@ -75,12 +78,15 @@ scanner, and operations files below remain sequential delivery boundaries.
 │   │   ├── webhook-store.ts         # provider-scoped event deduplication
 │   │   ├── yoco.ts                  # server-only Yoco Checkout API client
 │   │   └── yoco-webhook.ts          # raw-body HMAC/timestamp verification
-│   └── types/
-│       └── index.ts
+│   └── types/                       # later shared type boundaries
 └── tests/
+    ├── buyer-api.test.ts
+    ├── buyer-contracts.test.ts
+    ├── confirmations.test.ts
     ├── cron.test.ts
     ├── env.test.ts
     ├── fees.test.ts
+    ├── guest-checkout.test.ts
     ├── orders.test.ts
     ├── qr.test.ts
     ├── refunds.test.ts
@@ -98,10 +104,10 @@ scanner, and operations files below remain sequential delivery boundaries.
 3. **Payments:** Yoco Hosted Checkout initialization, signed/idempotent
    webhooks, authoritative reconciliation, refunds, escrow transitions, and
    Ed25519 QR crypto.
-4. **Buyer experience:** event page, exact fee breakdown, three-tap checkout,
-   confirmation, and ticket sharing.
+4. **Buyer experience:** public events, exact fee breakdown, three-step checkout,
+   cookie-authorized confirmation, QR images, and public-event sharing.
 5. **Gate access:** scanner PWA, public-key Web Crypto verification,
-   IndexedDB, service worker, and idempotent batch sync with earliest
-   `scannedAt` winning.
+   IndexedDB, service worker, QR HTTP routes, and idempotent batch sync with
+   earliest `scannedAt` winning.
 6. **Operations:** organizer dashboard, escrow payout workflow, comp tickets,
    compliance onboarding, and POPIA-compliant CSV export.
